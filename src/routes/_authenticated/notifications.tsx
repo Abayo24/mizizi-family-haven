@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { NotificationsPage } from "@/components/workspace/workspace-pages";
-import { pageHead } from "@/components/workspace/workspace-shell";
+import { NotificationsPage } from "@/components/workspace/pages/notifications";
+import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/_authenticated/notifications")({
-  head: () => pageHead("Notifications", "Review updates addressed to your profile."),
+  head: () => pageHead("Notifications", "Updates that involve you."),
   component: NotificationsPage,
 });

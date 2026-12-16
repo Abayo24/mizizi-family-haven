@@ -8,9 +8,17 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Mizizi | Family welfare workspace" },
-      { name: "description", content: "A secure workspace for family membership, contributions, welfare, and shared decisions." },
+      {
+        name: "description",
+        content:
+          "A secure workspace for family membership, contributions, welfare, and shared decisions.",
+      },
       { property: "og:title", content: "Mizizi | Family welfare workspace" },
-      { property: "og:description", content: "A secure workspace for family membership, contributions, welfare, and shared decisions." },
+      {
+        property: "og:description",
+        content:
+          "A secure workspace for family membership, contributions, welfare, and shared decisions.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -23,13 +31,16 @@ function Index() {
 
   useEffect(() => {
     let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) {
-        void navigate({ to: data.session ? "/dashboard" : "/auth", replace: true });
-      }
-    }).catch(() => {
-      if (active) void navigate({ to: "/auth", replace: true });
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (active) {
+          void navigate({ to: data.session ? "/dashboard" : "/auth", replace: true });
+        }
+      })
+      .catch(() => {
+        if (active) void navigate({ to: "/auth", replace: true });
+      });
 
     return () => {
       active = false;

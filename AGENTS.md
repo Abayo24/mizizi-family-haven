@@ -32,3 +32,5 @@ use the editor.
 ## Architecture rules
 - Keep application pages in TanStack route modules and put tenant-aware reads and writes behind validated server functions plus database policies, so the existing framework remains authoritative and browser code cannot bypass access controls.
 - Keep authenticated family workspace routes under the shared pathless gate and render their shared organization context/navigation through one shell, so tenant switching and identity handling stay consistent across modules.
+- The database schema is owned by this repository: `supabase/migrations/` is the source of truth (the original Lovable schema was never committed). Add a new timestamped migration for every change, never edit an applied one, keep `supabase/tests/security.test.ts` passing (`bun run test:db`), and regenerate `src/integrations/supabase/types.ts` with `bun run db:types`.
+- State-changing workflows (payments, welfare decisions, invitations, votes) go through `SECURITY DEFINER` functions with `set search_path = ''` and explicit permission checks; do not add direct table write grants for them.

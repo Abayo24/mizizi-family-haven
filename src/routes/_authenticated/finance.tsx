@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { FinancePage } from "@/components/workspace/workspace-pages";
-import { pageHead } from "@/components/workspace/workspace-shell";
+import { FinancePage } from "@/components/workspace/pages/finance";
+import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/_authenticated/finance")({
-  head: () => pageHead("Finance", "Review saved payment records and their verification state."),
+  head: () => pageHead("Finance", "Payments, verification and expenses."),
   component: FinancePage,
 });

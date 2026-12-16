@@ -1,63 +1,370 @@
-import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Chrome, LockKeyhole, Sprout } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
+import { LoaderCircle, Mail } from "lucide-react";
+import { z } from "zod";
 
+import { AuthAlert, AuthLayout, authErrorMessage } from "@/components/auth/auth-layout";
 import { Button } from "@/components/ui/button";
-import { pageHead } from "@/components/workspace/workspace-shell";
-import { lovable } from "@/integrations/lovable";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { supabase } from "@/integrations/supabase/client";
+import { appUrl, safeRedirect } from "@/lib/redirect";
+import { pageHead } from "@/lib/seo";
+
+const MIN_PASSWORD = 10;
+const googleEnabled = import.meta.env["VITE_ENABLE_GOOGLE_AUTH"] === "true";
+
+const searchSchema = z.object({
+  redirect: z.string().max(512).optional().catch(undefined),
+  mode: z.enum(["signin", "signup", "link", "reset"]).optional().catch(undefined),
+});
 
 export const Route = createFileRoute("/auth")({
+  ssr: false,
+  validateSearch: (search) => searchSchema.parse(search),
   head: () => pageHead("Sign in", "Sign in to your Mizizi family workspace."),
   component: AuthPage,
 });
 
-function AuthPage() {
-  const [busy, setBusy] = useState<"google" | "lovable" | null>(null);
-  const [message, setMessage] = useState("");
+type Mode = "signin" | "signup" | "link" | "reset";
 
-  const signIn = async (provider: "google" | "lovable") => {
-    setMessage("");
-    setBusy(provider);
-    try {
-      const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
-      if (result.error) setMessage("Sign-in could not start. The hosted database may be paused or this sign-in option may not be enabled yet.");
-    } catch {
-      setMessage("Sign-in could not start. The hosted database may be paused or this sign-in option may not be enabled yet.");
-    } finally {
-      setBusy(null);
+function AuthPage() {
+  const search = Route.useSearch();
+  const router = useRouter();
+  const destination = safeRedirect(search.redirect);
+  const [mode, setMode] = useState<Mode>(search.mode ?? "signin");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState<{ email: string; kind: "signup" | "link" | "reset" } | null>(
+    null,
+  );
+
+  // Already signed in: go straight on.
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active && data.session) void router.navigate({ href: destination, replace: true });
+    });
+    return () => {
+      active = false;
+    };
+  }, [destination, router]);
+
+  const callbackUrl = appUrl(`/auth/callback?redirect=${encodeURIComponent(destination)}`);
+
+  const handle =
+    (action: (form: FormData) => Promise<void>) => async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      setError("");
+      setBusy(true);
+      try {
+        await action(new FormData(event.currentTarget));
+      } catch (caught) {
+        setError(authErrorMessage(caught as { message?: string }));
+      } finally {
+        setBusy(false);
+      }
+    };
+
+  const signIn = handle(async (form) => {
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: String(form.get("email") ?? "").trim(),
+      password: String(form.get("password") ?? ""),
+    });
+    if (signInError) throw signInError;
+    await router.navigate({ href: destination, replace: true });
+  });
+
+  const signUp = handle(async (form) => {
+    const email = String(form.get("email") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    const name = String(form.get("name") ?? "").trim();
+    if (password.length < MIN_PASSWORD)
+      throw new Error(`Use a password of at least ${MIN_PASSWORD} characters.`);
+    if (password !== String(form.get("confirm") ?? ""))
+      throw new Error("The passwords do not match.");
+    const { data, error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: callbackUrl, data: { full_name: name } },
+    });
+    if (signUpError) throw signUpError;
+    if (data.session) {
+      // Email confirmation is off for this project: signed in immediately.
+      await router.navigate({ href: destination, replace: true });
+      return;
+    }
+    setSent({ email, kind: "signup" });
+  });
+
+  const sendLink = handle(async (form) => {
+    const email = String(form.get("email") ?? "").trim();
+    const { error: linkError } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: callbackUrl, shouldCreateUser: false },
+    });
+    // Do not reveal whether the email has an account.
+    if (
+      linkError &&
+      linkError.code !== "otp_disabled" &&
+      linkError.status !== 400 &&
+      linkError.status !== 422
+    )
+      throw linkError;
+    setSent({ email, kind: "link" });
+  });
+
+  const resetPassword = handle(async (form) => {
+    const email = String(form.get("email") ?? "").trim();
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: appUrl("/auth/update-password"),
+    });
+    if (resetError && resetError.status === 429) throw resetError;
+    setSent({ email, kind: "reset" });
+  });
+
+  const signInWithGoogle = async () => {
+    setError("");
+    setBusy(true);
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: callbackUrl },
+    });
+    if (oauthError) {
+      setError(authErrorMessage(oauthError));
+      setBusy(false);
     }
   };
 
+  if (sent) {
+    return (
+      <AuthLayout>
+        <span className="flex size-11 items-center justify-center rounded-md bg-panel-green">
+          <Mail className="size-5" aria-hidden="true" />
+        </span>
+        <h1 className="mt-5 text-2xl font-semibold">Check your email</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          {sent.kind === "signup"
+            ? `We sent a confirmation link to ${sent.email}. Open it on this device to finish creating your account.`
+            : sent.kind === "link"
+              ? `If ${sent.email} has a Mizizi account, a sign-in link is on its way. It expires in one hour.`
+              : `If ${sent.email} has a Mizizi account, we sent a link to choose a new password.`}
+        </p>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Nothing arrived after a few minutes? Check your spam folder or try again.
+        </p>
+        <Button variant="outline" className="mt-6" onClick={() => setSent(null)}>
+          Back
+        </Button>
+      </AuthLayout>
+    );
+  }
+
   return (
-    <main className="grid min-h-screen bg-canvas lg:grid-cols-[minmax(0,1.15fr)_minmax(380px,0.85fr)]">
-      <section className="relative flex min-h-[38vh] flex-col justify-between overflow-hidden bg-sidebar px-7 py-8 text-sidebar-foreground sm:px-12 lg:min-h-screen lg:px-16 lg:py-12">
-        <div className="relative z-10 flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground"><Sprout className="size-5" aria-hidden="true" /></span><span className="text-xl font-semibold">Mizizi</span></div>
-        <div className="relative z-10 max-w-2xl py-10">
-          <p className="text-sm font-medium text-sidebar-primary">Family life, thoughtfully organized</p>
-          <h1 className="mt-4 max-w-xl text-4xl font-semibold leading-tight sm:text-5xl">A stronger root for every family.</h1>
-          <p className="mt-5 max-w-lg text-base leading-7 text-sidebar-foreground/70">Keep membership, contributions, welfare, and shared decisions in one trusted place.</p>
-        </div>
-        <div className="relative z-10 flex items-center gap-2 text-xs text-sidebar-foreground/60"><LockKeyhole className="size-4" aria-hidden="true" /> Private family records stay within authorized workspaces.</div>
-        <div className="pointer-events-none absolute bottom-12 right-10 hidden size-64 items-center justify-center rounded-full border border-sidebar-border lg:flex"><div className="flex size-44 items-center justify-center rounded-full border border-sidebar-border"><Sprout className="size-16 text-sidebar-primary" aria-hidden="true" /></div></div>
-      </section>
-      <section className="flex items-center justify-center px-5 py-10 sm:px-10">
-        <div className="w-full max-w-md">
-          <p className="text-sm font-medium text-muted-foreground">Welcome to Mizizi</p>
-          <h2 className="mt-2 text-2xl font-semibold">Sign in to continue</h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">Use your account to access the family association you belong to.</p>
-          <div className="mt-7 space-y-3">
-            <Button type="button" variant="outline" className="h-11 w-full justify-between bg-card" disabled={busy !== null} onClick={() => void signIn("google")}>
-              <span className="flex items-center gap-3"><Chrome aria-hidden="true" /> Continue with Google</span><ArrowRight aria-hidden="true" />
-            </Button>
-            <Button type="button" className="h-11 w-full justify-between" disabled={busy !== null} onClick={() => void signIn("lovable")}>
-              <span className="flex items-center gap-3"><Sprout aria-hidden="true" /> Continue with Lovable</span><ArrowRight aria-hidden="true" />
-            </Button>
+    <AuthLayout>
+      <p className="text-sm font-medium text-muted-foreground">Welcome to Mizizi</p>
+      <h1 className="mt-2 text-2xl font-semibold">
+        {mode === "signup"
+          ? "Create your account"
+          : mode === "reset"
+            ? "Reset your password"
+            : "Sign in to continue"}
+      </h1>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        {search.redirect?.startsWith("/join/")
+          ? "Sign in or create an account with the email address your invitation was sent to."
+          : "Use your account to open the family workspaces you belong to."}
+      </p>
+
+      {mode === "reset" ? (
+        <form onSubmit={resetPassword} className="mt-6 space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="reset-email">Email</Label>
+            <Input
+              id="reset-email"
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              maxLength={255}
+            />
           </div>
-          {busy ? <p role="status" className="mt-4 text-sm text-muted-foreground">Opening secure sign-in…</p> : null}
-          {message ? <p role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{message}</p> : null}
-          <p className="mt-6 border-t border-border pt-5 text-xs leading-5 text-muted-foreground">By continuing, you agree to use family records responsibly. Welfare decisions and disbursements remain subject to authorized human review.</p>
-        </div>
-      </section>
-    </main>
+          {error ? <AuthAlert>{error}</AuthAlert> : null}
+          <Button className="h-11 w-full" disabled={busy}>
+            {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null} Send reset
+            link
+          </Button>
+          <button
+            type="button"
+            className="text-sm text-primary underline-offset-4 hover:underline"
+            onClick={() => setMode("signin")}
+          >
+            Back to sign in
+          </button>
+        </form>
+      ) : (
+        <Tabs
+          value={mode}
+          onValueChange={(value) => {
+            setError("");
+            setMode(value as Mode);
+          }}
+          className="mt-6"
+        >
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="signin">Sign in</TabsTrigger>
+            <TabsTrigger value="signup">Create account</TabsTrigger>
+            <TabsTrigger value="link">Email link</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="signin">
+            <form onSubmit={signIn} className="mt-4 space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="si-email">Email</Label>
+                <Input
+                  id="si-email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  maxLength={255}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="si-password">Password</Label>
+                  <button
+                    type="button"
+                    className="text-xs text-primary underline-offset-4 hover:underline"
+                    onClick={() => {
+                      setError("");
+                      setMode("reset");
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <Input
+                  id="si-password"
+                  name="password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  maxLength={72}
+                />
+              </div>
+              {error ? <AuthAlert>{error}</AuthAlert> : null}
+              <Button className="h-11 w-full" disabled={busy}>
+                {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null} Sign in
+              </Button>
+            </form>
+          </TabsContent>
+
+          <TabsContent value="signup">
+            <form onSubmit={signUp} className="mt-4 space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="su-name">Full name</Label>
+                <Input id="su-name" name="name" required autoComplete="name" maxLength={120} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="su-email">Email</Label>
+                <Input
+                  id="su-email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  maxLength={255}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="su-password">Password</Label>
+                <Input
+                  id="su-password"
+                  name="password"
+                  type="password"
+                  required
+                  minLength={MIN_PASSWORD}
+                  maxLength={72}
+                  autoComplete="new-password"
+                />
+                <p className="text-xs text-muted-foreground">At least {MIN_PASSWORD} characters.</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="su-confirm">Confirm password</Label>
+                <Input
+                  id="su-confirm"
+                  name="confirm"
+                  type="password"
+                  required
+                  minLength={MIN_PASSWORD}
+                  maxLength={72}
+                  autoComplete="new-password"
+                />
+              </div>
+              {error ? <AuthAlert>{error}</AuthAlert> : null}
+              <Button className="h-11 w-full" disabled={busy}>
+                {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null} Create
+                account
+              </Button>
+            </form>
+          </TabsContent>
+
+          <TabsContent value="link">
+            <form onSubmit={sendLink} className="mt-4 space-y-4">
+              <p className="text-sm text-muted-foreground">
+                We'll email you a one-time link to sign in without a password.
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="ml-email">Email</Label>
+                <Input
+                  id="ml-email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  maxLength={255}
+                />
+              </div>
+              {error ? <AuthAlert>{error}</AuthAlert> : null}
+              <Button className="h-11 w-full" disabled={busy}>
+                {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null} Email
+                me a link
+              </Button>
+            </form>
+          </TabsContent>
+        </Tabs>
+      )}
+
+      {googleEnabled && mode !== "reset" ? (
+        <>
+          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full bg-card"
+            disabled={busy}
+            onClick={() => void signInWithGoogle()}
+          >
+            Continue with Google
+          </Button>
+        </>
+      ) : null}
+
+      <p className="mt-6 border-t border-border pt-5 text-xs leading-5 text-muted-foreground">
+        By continuing you agree to the{" "}
+        <Link to="/terms" className="underline underline-offset-4">
+          terms
+        </Link>{" "}
+        and{" "}
+        <Link to="/privacy" className="underline underline-offset-4">
+          privacy notice
+        </Link>
+        . Family records are visible only to people the family has invited.
+      </p>
+    </AuthLayout>
   );
 }

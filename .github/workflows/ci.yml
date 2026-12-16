@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Public, browser-safe placeholders so the build does not depend on a real project.
+      VITE_SUPABASE_URL: https://example.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: node node_modules/typescript/bin/tsc --noEmit
+      - name: Lint
+        run: bunx eslint .
+      - name: Check generated database types are current
+        run: |
+          node scripts/generate-db-types.mjs
+          git diff --exit-code -- src/integrations/supabase/types.ts
+      - name: Tests (app + database security against every migration)
+        run: bunx vitest run
+      - name: Build
+        run: bun run build

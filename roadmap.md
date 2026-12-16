@@ -1,8 +1,21 @@
 # Roadmap
 
-- [x] Approve the architecture and confirm account profile storage.
-- [ ] Establish the Lovable Cloud tenant, identity, role, and audit foundation (Cloud is connected).
-- [ ] Build leadership dashboard and core membership, contribution, welfare, and event workflows.
-- [ ] Add member portal and verified payments/finance workflows.
-- [ ] Add governance, documents, automation, reporting, and platform administration.
-- [ ] Validate tenant isolation, approvals, mobile usability, and end-to-end workflows.
+## Done
+
+- [x] Multi-tenant schema with row-level security, column-level grants and audited workflow functions.
+- [x] Supabase Auth: email and password with confirmation, magic link, password reset, optional Google.
+- [x] Membership register, invitations, built-in and custom roles, immutable activity log.
+- [x] Contribution plans, dues, waivers; M-Pesa payment reporting, verification, receipts and reversals.
+- [x] Welfare requests with attachments, multi-officer approval, capped disbursements.
+- [x] Finance overview, expenses, CSV ledger export.
+- [x] Events with RSVPs, tasks, announcements, secret-ballot votes, documents, notifications.
+- [x] Database security test suite, CI pipeline, deployment guide.
+
+## Next
+
+- [ ] Automatic M-Pesa confirmation via Safaricom Daraja C2B callbacks (server-side, service-role key outside the browser).
+- [ ] Email and SMS notifications (e.g. Africa's Talking) for dues reminders and welfare decisions.
+- [ ] Scheduled jobs: overdue reminders and automatic closing of expired votes.
+- [ ] Printable PDF receipts and annual statements per member.
+- [ ] Platform administration console for support staff.
+- [ ] Swahili translation.

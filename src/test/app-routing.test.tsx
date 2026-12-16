@@ -15,12 +15,57 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
 
-  it("matches the public sign-in and leadership workspace pages", () => {
+  it("matches the public, auth and workspace pages", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
-    const paths = ["/index", "/auth", "/dashboard", "/members", "/contributions", "/welfare", "/events", "/tasks", "/finance", "/governance", "/documents", "/notifications"];
+    const paths = [
+      "/index",
+      "/auth",
+      "/dashboard",
+      "/members",
+      "/contributions",
+      "/welfare",
+      "/events",
+      "/tasks",
+      "/finance",
+      "/governance",
+      "/documents",
+      "/notifications",
+      "/my",
+      "/settings",
+      "/activity",
+      "/profile",
+      "/new-workspace",
+      "/auth/callback",
+      "/auth/update-password",
+      "/privacy",
+      "/terms",
+      "/join/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ];
 
     for (const path of paths) {
       expect(router.matchRoutes(path).at(-1)?.routeId, path).not.toBe(rootRouteId);
+    }
+  });
+});
+
+describe("safeRedirect", async () => {
+  const { safeRedirect } = await import("@/lib/redirect");
+  it("keeps in-app paths", () => {
+    expect(safeRedirect("/join/abc")).toBe("/join/abc");
+    expect(safeRedirect("/members?status=active")).toBe("/members?status=active");
+  });
+  it("rejects external, protocol-relative and auth-loop destinations", () => {
+    for (const value of [
+      "https://evil.example",
+      "//evil.example",
+      "/\\evil.example",
+      "javascript:alert(1)",
+      "/auth",
+      "/auth/callback",
+      undefined,
+      42,
+    ]) {
+      expect(safeRedirect(value)).toBe("/dashboard");
     }
   });
 });

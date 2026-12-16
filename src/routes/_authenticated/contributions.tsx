@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ContributionsPage } from "@/components/workspace/workspace-pages";
-import { pageHead } from "@/components/workspace/workspace-shell";
+import { ContributionsPage } from "@/components/workspace/pages/contributions";
+import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/_authenticated/contributions")({
-  head: () => pageHead("Contributions", "Create contribution plans, assign obligations, and review family balances."),
+  head: () => pageHead("Contributions", "Contribution plans and member dues."),
   component: ContributionsPage,
 });
