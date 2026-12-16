@@ -82,7 +82,3 @@ CI (`.github/workflows/ci.yml`) runs typecheck, lint, the generated-types check,
 - **Backups:** enable Point-in-Time Recovery or daily backups on the Supabase project. Treasurers can also export the ledger as CSV from Finance.
 - **Data protection:** the privacy notice at `/privacy` describes what is stored. Review it and the terms at `/terms` with your own advisers before launch, under the Kenya Data Protection Act, 2019.
 - **Schema changes:** add a new timestamped file in `supabase/migrations/`, run `bun run test:db` and `bun run db:types`, then `supabase db push`. Never edit a migration that has already been applied.
-
-## Relationship to Lovable
-
-The project started in [Lovable](https://lovable.dev). Its original database schema lived only in Lovable's hosted project and was never committed, and its OAuth sign-in only works on Lovable hosting. To make the app deployable and auditable anywhere, the schema now lives in `supabase/migrations/` and sign-in uses Supabase Auth directly. If you keep editing in Lovable, connect it to the Supabase project you deploy, and make schema changes through migrations in this repository rather than through Lovable's database tools.
